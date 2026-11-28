@@ -20,14 +20,14 @@ jobs:
         run: |
           ZIP=$(find . -maxdepth 1 -type f -iname '*arez*.zip' | head -n 1)
           if [ -z "$ZIP" ]; then
-            echo "No Arez ZIP found in repository root."
+            echo "No Arez ZIP found"
             exit 1
           fi
           mkdir -p "$RUNNER_TEMP/arez-src"
           unzip -q "$ZIP" -d "$RUNNER_TEMP/arez-src"
           PROJECT_DIR=$(find "$RUNNER_TEMP/arez-src" -type f -name settings.gradle -printf '%h\n' | head -n 1)
           if [ -z "$PROJECT_DIR" ]; then
-            echo "Could not find settings.gradle inside the ZIP."
+            echo "Could not find Android project"
             exit 1
           fi
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
@@ -38,17 +38,16 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK and accept licenses
+      - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
           accept-android-sdk-licenses: true
-          log-accepted-android-sdk-licenses: false
           packages: ''
 
-      - name: Install Android SDK components
+      - name: Install Android SDK
         run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
 
-      - name: Set up Gradle 8.7
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
@@ -56,10 +55,30 @@ jobs:
       - name: Enable AndroidX
         run: echo "android.useAndroidX=true" >> "$PROJECT_DIR/gradle.properties"
 
-      - name: Build debug APK
+      - name: Fix BouncyCastle dependency conflict
+        run: |
+          python3 - "$PROJECT_DIR/app/build.gradle" <<'PY'
+          import sys
+          from pathlib import Path
+
+          p = Path(sys.argv[1])
+          s = p.read_text()
+
+          s = s.replace(
+              "implementation 'org.bouncycastle:bcpkix-jdk18on:1.78.1'",
+              """implementation('org.bouncycastle:bcpkix-jdk18on:1.81') {
+                  exclude group: 'org.bouncycastle', module: 'bcprov-jdk18on'
+              }"""
+          )
+
+          p.write_text(s)
+          print("BouncyCastle dependency conflict patch applied.")
+          PY
+
+      - name: Build APK
         run: gradle -p "$PROJECT_DIR" assembleDebug
 
-      - name: Upload APK artifact
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Arez-APK
